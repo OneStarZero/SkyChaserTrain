@@ -20,16 +20,26 @@ jobs:
       - name: Install Ultralytics
         run: pip install ultralytics
 
+      - name: Verify dataset
+        run: |
+          echo "PWD=$(pwd)"
+          ls -la dataset
+          cat dataset/sky_data.yaml
+          echo "Train images: $(ls dataset/train/images | wc -l)"
+          echo "Train labels: $(ls dataset/train/labels | wc -l)"
+          echo "Valid images: $(ls dataset/valid/images | wc -l)"
+          echo "Valid labels: $(ls dataset/valid/labels | wc -l)"
+
       - name: Train YOLOv8n
         run: |
           set -e
           yolo task=detect mode=train \
             model=yolov8n.pt \
             data=$(pwd)/dataset/sky_data.yaml \
-            epochs=50 \
+            epochs=60 \
             imgsz=640 \
             batch=8 \
-            patience=15 \
+            patience=20 \
             project=$(pwd)/runs \
             name=sky_train \
             exist_ok=True
@@ -37,6 +47,10 @@ jobs:
       - name: Export to TFLite
         run: |
           BEST=$(find runs -type f -name "best.pt" | sort | tail -n 1)
+          if [ -z "$BEST" ]; then
+            echo "best.pt not found"
+            exit 1
+          fi
           echo "Exporting $BEST"
           yolo export \
             model="$BEST" \
