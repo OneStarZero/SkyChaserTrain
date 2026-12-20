@@ -34,17 +34,6 @@ jobs:
             name=sky_train \
             exist_ok=True
 
-      - name: Check weights
-        run: |
-          echo "=== run dir ==="
-          ls -R runs || true
-          BEST=$(find runs -type f -name "best.pt" | sort | tail -n 1)
-          if [ -z "$BEST" ]; then
-            echo "ERROR: best.pt not found"
-            exit 1
-          fi
-          echo "BEST=$BEST"
-
       - name: Export to TFLite
         run: |
           BEST=$(find runs -type f -name "best.pt" | sort | tail -n 1)
@@ -59,4 +48,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sky-yolov8n-tflite
-          path: runs/sky_train/weights/best_saved_model/*.tflite
+          path: runs/sky_train/weights/best_int8.tflite
