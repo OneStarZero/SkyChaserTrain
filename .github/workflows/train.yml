@@ -22,26 +22,33 @@ jobs:
 
       - name: Train YOLOv8n
         run: |
+          set -e
           yolo task=detect mode=train \
             model=yolov8n.pt \
-            data=dataset/sky_data.yaml \
+            data=$(pwd)/dataset/sky_data.yaml \
             epochs=50 \
             imgsz=640 \
             batch=8 \
-            patience=15
+            patience=15 \
+            project=$(pwd)/runs \
+            name=sky_train \
+            exist_ok=True
 
-      - name: Check trained weights
+      - name: Check weights
         run: |
-          echo "=== runs/detect ==="
-          find runs/detect -maxdepth 4 -type f | sort
+          echo "=== run dir ==="
+          ls -R runs || true
+          BEST=$(find runs -type f -name "best.pt" | sort | tail -n 1)
+          if [ -z "$BEST" ]; then
+            echo "ERROR: best.pt not found"
+            exit 1
+          fi
+          echo "BEST=$BEST"
 
       - name: Export to TFLite
         run: |
-          BEST=$(find runs/detect -type f -name "best.pt" | sort | tail -n 1)
-          if [ -z "$BEST" ]; then
-            BEST=$(find runs/detect -type f -name "last.pt" | sort | tail -n 1)
-          fi
-          echo "Using weights: $BEST"
+          BEST=$(find runs -type f -name "best.pt" | sort | tail -n 1)
+          echo "Exporting $BEST"
           yolo export \
             model="$BEST" \
             format=tflite \
@@ -52,4 +59,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sky-yolov8n-tflite
-          path: runs/detect/**/best_saved_model/*.tflite
+          path: runs/sky_train/weights/best_saved_model/*.tflite
