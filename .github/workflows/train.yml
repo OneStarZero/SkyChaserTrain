@@ -1,0 +1,45 @@
+name: Train YOLOv8n and Export TFLite
+
+on:
+  workflow_dispatch:
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install Ultralytics
+        run: pip install ultralytics
+
+      - name: Train YOLOv8n
+        run: |
+          yolo task=detect mode=train \
+            model=yolov8n.pt \
+            data=dataset/sky_data.yaml \
+            epochs=50 \
+            imgsz=640 \
+            batch=8 \
+            patience=15
+
+      - name: Export to TFLite (INT8)
+        run: |
+          yolo export \
+            model=runs/detect/train/weights/best.pt \
+            format=tflite \
+            imgsz=640 \
+            int8=True
+
+      - name: Upload TFLite model
+        uses: actions/upload-artifact@v4
+        with:
+          name: sky-yolov8n-tflite
+          path: runs/detect/train/weights/best_saved_model/*.tflite

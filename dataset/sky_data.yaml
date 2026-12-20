@@ -1,0 +1,13 @@
+path: ./dataset
+train: train/images
+val: valid/images
+test: test/images
+nc: 7
+names:
+  0: dye
+  1: normal_flower
+  2: player
+  3: red_candle
+  4: seasonal_candle
+  5: white_candle
+  6: wing_light
