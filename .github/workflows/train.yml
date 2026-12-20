@@ -30,10 +30,20 @@ jobs:
             batch=8 \
             patience=15
 
-      - name: Export to TFLite (INT8)
+      - name: Check trained weights
         run: |
+          echo "=== runs/detect ==="
+          find runs/detect -maxdepth 4 -type f | sort
+
+      - name: Export to TFLite
+        run: |
+          BEST=$(find runs/detect -type f -name "best.pt" | sort | tail -n 1)
+          if [ -z "$BEST" ]; then
+            BEST=$(find runs/detect -type f -name "last.pt" | sort | tail -n 1)
+          fi
+          echo "Using weights: $BEST"
           yolo export \
-            model=runs/detect/train/weights/best.pt \
+            model="$BEST" \
             format=tflite \
             imgsz=640 \
             int8=True
@@ -42,4 +52,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sky-yolov8n-tflite
-          path: runs/detect/train/weights/best_saved_model/*.tflite
+          path: runs/detect/**/best_saved_model/*.tflite
