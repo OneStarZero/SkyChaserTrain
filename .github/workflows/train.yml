@@ -1,4 +1,4 @@
-name: Train YOLOv8n and Export TFLite
+name: Train YOLOv8n and Export All Formats
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
 jobs:
   train:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 240
 
     steps:
       - name: Checkout
@@ -36,7 +36,7 @@ jobs:
           yolo task=detect mode=train \
             model=yolov8n.pt \
             data=$(pwd)/dataset/sky_data.yaml \
-            epochs=100 \
+            epochs=60 \
             imgsz=640 \
             batch=8 \
             patience=20 \
@@ -44,46 +44,112 @@ jobs:
             name=sky_train \
             exist_ok=True
 
-      - name: Export all TFLite variants
+      - name: Export all formats
         run: |
           set -e
           BEST=$(find runs -type f -name "best.pt" | sort | tail -n 1)
+          LAST=$(find runs -type f -name "last.pt" | sort | tail -n 1)
           if [ -z "$BEST" ]; then
             echo "best.pt not found"
             exit 1
           fi
-          echo "Exporting $BEST"
+          echo "BEST=$BEST"
+          echo "LAST=$LAST"
+
+          mkdir -p sky_models/pt sky_models/tflite sky_models/onnx sky_models/torchscript sky_models/ncnn sky_models/openvino sky_models/saved_model sky_models/tfjs sky_models/coreml sky_models/paddle sky_models/edgetpu
+
+          cp "$BEST" sky_models/pt/best.pt
+          [ -n "$LAST" ] && cp "$LAST" sky_models/pt/last.pt
+
+          SAVED_DIR=$(dirname "$BEST")/best_saved_model
 
           # FP32
-          yolo export model="$BEST" format=tflite imgsz=640 int8=False half=False
-          SAVED_DIR=$(dirname "$BEST")/best_saved_model
-          cp "$SAVED_DIR/best_float32.tflite" . 2>/dev/null || true
+          yolo export model="$BEST" format=tflite imgsz=640 int8=False half=False || true
+          [ -f "$SAVED_DIR/best_float32.tflite" ] && cp "$SAVED_DIR/best_float32.tflite" sky_models/tflite/best_float32.tflite
+          if [ ! -f sky_models/tflite/best_float32.tflite ]; then
+            F=$(find "$SAVED_DIR" -name "*.tflite" | head -n 1 || true)
+            [ -n "$F" ] && cp "$F" sky_models/tflite/best_float32.tflite
+          fi
 
-          # FP16（若导出成功保留）
-          yolo export model="$BEST" format=tflite imgsz=640 int8=False half=True
-          cp "$SAVED_DIR/best_float16.tflite" . 2>/dev/null || true
+          # FP16
+          yolo export model="$BEST" format=tflite imgsz=640 int8=False half=True || true
+          [ -f "$SAVED_DIR/best_float16.tflite" ] && cp "$SAVED_DIR/best_float16.tflite" sky_models/tflite/best_float16.tflite
 
           # INT8
-          yolo export model="$BEST" format=tflite imgsz=640 int8=True
-          cp "$SAVED_DIR/best_integer_quant.tflite" . 2>/dev/null || cp "$SAVED_DIR/best_int8.tflite" . 2>/dev/null || true
+          yolo export model="$BEST" format=tflite imgsz=640 int8=True || true
+          for cand in "$SAVED_DIR/best_integer_quant.tflite" "$SAVED_DIR/best_int8.tflite" "$SAVED_DIR/best_full_integer_quant.tflite"; do
+            if [ -f "$cand" ]; then
+              cp "$cand" sky_models/tflite/best_int8.tflite
+              break
+            fi
+          done
 
-          cp "$BEST" ./best.pt
-          ls -lh *.tflite best.pt
+          # ONNX
+          yolo export model="$BEST" format=onnx imgsz=640 opset=12 simplify=True || true
+          cp "$(dirname "$BEST")/best.onnx" sky_models/onnx/ 2>/dev/null || true
 
-      - name: Package all models
+          # TorchScript
+          yolo export model="$BEST" format=torchscript imgsz=640 || true
+          cp "$(dirname "$BEST")/best.torchscript" sky_models/torchscript/ 2>/dev/null || true
+
+          # NCNN
+          yolo export model="$BEST" format=ncnn imgsz=640 || true
+          if [ -d "$(dirname "$BEST")/best_ncnn_model" ]; then
+            cp -r "$(dirname "$BEST")/best_ncnn_model" sky_models/ncnn/
+          fi
+
+          # OpenVINO
+          yolo export model="$BEST" format=openvino imgsz=640 || true
+          if [ -d "$(dirname "$BEST")/best_openvino_model" ]; then
+            cp -r "$(dirname "$BEST")/best_openvino_model" sky_models/openvino/
+          fi
+
+          # TensorFlow SavedModel
+          yolo export model="$BEST" format=saved_model imgsz=640 || true
+          if [ -d "$SAVED_DIR" ]; then
+            cp -r "$SAVED_DIR" sky_models/saved_model/ 2>/dev/null || true
+          fi
+
+          # TF.js
+          yolo export model="$BEST" format=tfjs imgsz=640 || true
+          if [ -d "$(dirname "$BEST")/best_web_model" ]; then
+            cp -r "$(dirname "$BEST")/best_web_model" sky_models/tfjs/
+          fi
+
+          # CoreML
+          yolo export model="$BEST" format=coreml imgsz=640 || true
+          if [ -d "$(dirname "$BEST")/best.mlpackage" ]; then
+            cp -r "$(dirname "$BEST")/best.mlpackage" sky_models/coreml/
+          fi
+
+          # PaddlePaddle
+          yolo export model="$BEST" format=paddle imgsz=640 || true
+          if [ -d "$(dirname "$BEST")/best_paddle_model" ]; then
+            cp -r "$(dirname "$BEST")/best_paddle_model" sky_models/paddle/
+          fi
+
+          # EdgeTPU
+          yolo export model="$BEST" format=edgetpu imgsz=640 || true
+          for cand in "$SAVED_DIR"/*edgetpu*.tflite; do
+            [ -f "$cand" ] && cp "$cand" sky_models/edgetpu/
+          done
+
+          echo "=== collected ==="
+          find sky_models -type f -exec ls -lh {} \;
+
+      - name: Pack zip
         run: |
           set -e
-          mkdir -p sky_models
-          mv -f *.tflite best.pt sky_models/ 2>/dev/null || true
           cd sky_models
-          zip -9 ../sky-yolov8n-models.zip *
+          rm -f ../sky-yolov8n-all-models.zip
+          zip -9 -r ../sky-yolov8n-all-models.zip .
           cd ..
-          ls -lh sky-yolov8n-models.zip
-          unzip -l sky-yolov8n-models.zip
+          ls -lh sky-yolov8n-all-models.zip
+          unzip -l sky-yolov8n-all-models.zip | head -60
 
-      - name: Upload model bundle
+      - name: Upload all models bundle
         uses: actions/upload-artifact@v4
         with:
-          name: sky-yolov8n-models
-          path: sky-yolov8n-models.zip
+          name: sky-yolov8n-all-models
+          path: sky-yolov8n-all-models.zip
           if-no-files-found: error
