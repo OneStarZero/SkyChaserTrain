@@ -36,7 +36,7 @@ jobs:
           yolo task=detect mode=train \
             model=yolov8n.pt \
             data=$(pwd)/dataset/sky_data.yaml \
-            epochs=60 \
+            epochs=100 \
             imgsz=640 \
             batch=8 \
             patience=20 \
@@ -44,22 +44,46 @@ jobs:
             name=sky_train \
             exist_ok=True
 
-      - name: Export to TFLite
+      - name: Export all TFLite variants
         run: |
+          set -e
           BEST=$(find runs -type f -name "best.pt" | sort | tail -n 1)
           if [ -z "$BEST" ]; then
             echo "best.pt not found"
             exit 1
           fi
           echo "Exporting $BEST"
-          yolo export \
-            model="$BEST" \
-            format=tflite \
-            imgsz=640 \
-            int8=True
 
-      - name: Upload TFLite model
+          # FP32
+          yolo export model="$BEST" format=tflite imgsz=640 int8=False half=False
+          SAVED_DIR=$(dirname "$BEST")/best_saved_model
+          cp "$SAVED_DIR/best_float32.tflite" . 2>/dev/null || true
+
+          # FP16（若导出成功保留）
+          yolo export model="$BEST" format=tflite imgsz=640 int8=False half=True
+          cp "$SAVED_DIR/best_float16.tflite" . 2>/dev/null || true
+
+          # INT8
+          yolo export model="$BEST" format=tflite imgsz=640 int8=True
+          cp "$SAVED_DIR/best_integer_quant.tflite" . 2>/dev/null || cp "$SAVED_DIR/best_int8.tflite" . 2>/dev/null || true
+
+          cp "$BEST" ./best.pt
+          ls -lh *.tflite best.pt
+
+      - name: Package all models
+        run: |
+          set -e
+          mkdir -p sky_models
+          mv -f *.tflite best.pt sky_models/ 2>/dev/null || true
+          cd sky_models
+          zip -9 ../sky-yolov8n-models.zip *
+          cd ..
+          ls -lh sky-yolov8n-models.zip
+          unzip -l sky-yolov8n-models.zip
+
+      - name: Upload model bundle
         uses: actions/upload-artifact@v4
         with:
-          name: sky-yolov8n-tflite
-          path: runs/sky_train/weights/best_int8.tflite
+          name: sky-yolov8n-models
+          path: sky-yolov8n-models.zip
+          if-no-files-found: error
